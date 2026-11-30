@@ -7,8 +7,19 @@ from typing import Annotated
 import typer
 
 from socialmgr.core.config import Settings
-from socialmgr.setup import claude_code, macos, server, wizard
+from socialmgr.setup import claude_code, macos, server, skills, wizard
 from socialmgr.setup.names import Names
+
+
+def _refresh_skills(repo: Path) -> None:
+    """Bring installed agent skills up to date; never fails the caller."""
+    try:
+        result = skills.refresh(repo)
+    except OSError as exc:
+        typer.echo(f"Couldn't update the agent skills: {exc}", err=True)
+        return
+    if result and (result.added or result.updated or result.removed):
+        typer.echo("Agent skills updated: " + ", ".join(result.added + result.updated + result.removed))
 
 
 def register(app: typer.Typer) -> None:
@@ -22,6 +33,9 @@ def register(app: typer.Typer) -> None:
         run_at: Annotated[str | None, typer.Option(help="Daily run time, 24h local, e.g. 09:00")] = None,
         connect: Annotated[bool, typer.Option(help="Connect X in the browser")] = True,
         mcp: Annotated[bool, typer.Option(help="Register the MCP server with Claude Code")] = True,
+        agent_skills: Annotated[
+            bool, typer.Option("--skills/--no-skills", help="Install the agent skills for Claude Code")
+        ] = True,
         mac_app: Annotated[bool, typer.Option("--app/--no-app", help="Write the Social Manager app")] = True,
         schedule: Annotated[bool, typer.Option(help="Install the daily run")] = True,
         first_run: Annotated[bool, typer.Option(help="Offer the first collection at the end")] = True,
@@ -31,6 +45,7 @@ def register(app: typer.Typer) -> None:
         repo: Annotated[Path, typer.Option(hidden=True)] = wizard.APP_ROOT,
         applications: Annotated[Path | None, typer.Option(hidden=True)] = None,
         launch_agents: Annotated[Path | None, typer.Option(hidden=True)] = None,
+        skills_dir: Annotated[Path | None, typer.Option(hidden=True)] = None,
         load_agent: Annotated[bool, typer.Option(hidden=True)] = True,
         instance: Annotated[
             str | None,
@@ -49,6 +64,7 @@ def register(app: typer.Typer) -> None:
             run_at=run_at,
             connect=connect,
             mcp=mcp,
+            skills=agent_skills,
             app=mac_app,
             schedule=schedule,
             first_run=first_run,
@@ -56,6 +72,7 @@ def register(app: typer.Typer) -> None:
             yes=yes,
             applications=applications,
             launch_agents=launch_agents,
+            skills_dir=skills_dir,
             load_agent=load_agent,
             instance=instance,
         )
@@ -113,13 +130,14 @@ def register(app: typer.Typer) -> None:
     def uninstall(
         yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask")] = False,
     ) -> None:
-        """Remove this install's app, daily run and MCP server (your data and settings stay)."""
+        """Remove this install's app, daily run, MCP server and agent skills (your data and settings stay)."""
         settings = Settings()
         names = Names(settings.instance)
         repo = wizard.APP_ROOT
         if not yes:
             typer.confirm(
-                f"Remove {names.app_name}'s app, daily run and MCP server `{names.mcp_name}`?", abort=True
+                f"Remove {names.app_name}'s app, daily run, MCP server `{names.mcp_name}` and agent skills?",
+                abort=True,
             )
         if server.stop(settings):
             typer.echo("Stopped its server.")
@@ -128,7 +146,29 @@ def register(app: typer.Typer) -> None:
         claude = claude_code.find()
         if claude and claude_code.unregister_mcp(claude, repo, names=names):
             typer.echo(f"Removed the MCP server `{names.mcp_name}`.")
+        removed = skills.remove(repo)
+        if removed:
+            typer.echo("Removed the agent skills: " + ", ".join(removed) + ".")
         typer.echo(f"Your data and settings are still in {repo}. Delete that folder to remove everything.")
+
+    @app.command("skills")
+    def skills_cmd(
+        off: Annotated[bool, typer.Option("--off", help="Remove the agent skills")] = False,
+    ) -> None:
+        """Install or update the agent skills (/plan-post, /weekly-review, ...) for Claude Code."""
+        repo = wizard.APP_ROOT
+        if Settings().instance:
+            typer.echo("A named install doesn't add agent skills; the main install provides them.")
+            raise typer.Exit(1)
+        if off:
+            removed = skills.remove(repo)
+            typer.echo("Removed: " + ", ".join(removed) if removed else "No agent skills were installed.")
+            return
+        result = skills.install(repo)
+        typer.echo(f"Agent skills in {skills.default_dest()}: " + ", ".join(f"/{n}" for n in result.current))
+        for name in result.not_ours:
+            typer.echo(f"You already have a skill called {name}; left it as it is.", err=True)
+        typer.echo("Start a new Claude Code session to use them.")
 
     @app.command("update")
     def update_cmd() -> None:
@@ -141,5 +181,7 @@ def register(app: typer.Typer) -> None:
         if result.status == "updated" and server.stop(settings):
             server.start(settings)
             typer.echo("Restarted the dashboard on the new version.")
+        if result.status == "updated":
+            _refresh_skills(wizard.APP_ROOT)
         if result.status in ("skipped", "failed"):
             raise typer.Exit(1)

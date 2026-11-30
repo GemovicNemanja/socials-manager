@@ -31,7 +31,7 @@ It walks you through everything, in about 10 minutes (most of it is creating you
 - installs what's missing, just for Social Manager: Apple's Command Line Tools (git), [uv](https://docs.astral.sh/uv/) and Python 3.13, Node 24 and pnpm, and [Claude Code](https://claude.com/claude-code);
 - downloads the code to `~/socials-manager` (no GitHub account needed);
 - asks for your X handle, time zone and whether you have Premium; shows how to create your X developer app (it opens the portal) and asks for its Client ID; asks where backups should go (Proton Drive, iCloud Drive or other synced folders it finds, or this Mac only);
-- connects your X account in the browser, registers the `socialmgr` MCP server with Claude Code for every folder, and signs you in to Claude Code if needed;
+- connects your X account in the browser, registers the `socialmgr` MCP server with Claude Code for every folder, adds the [agent skills](#agent-skills), and signs you in to Claude Code if needed;
 - creates the **Social Manager** app in `~/Applications` (Spotlight: "Social Manager"): opening it starts the server if it isn't running and opens the dashboard;
 - schedules the **daily run** at a time you choose (09:00 by default; missed while the Mac sleeps, is off or logged out, it runs when you're back) and starts the first collection.
 
@@ -155,6 +155,48 @@ claude mcp add --scope user socialmgr -- uv run --quiet --directory /path/to/soc
 Tools: `get_briefing`, `start_run`, `get_run_status`, `get_posts`, `get_post`, `get_forecast` (frozen, or a draft for a post you might write), `register_planned_post`, `get_schedule`, `set_label`, `get_account_overview`, `export_data`; experiments (`get_experiments`, `get_experiment`, `power_check`, `propose_experiment`, `register_slots`, `schedule_experiment`, `amend_experiment`, `stop_experiment`, `get_readout`, `list_approvals`); followers, goals and the model (`get_follower_forecast`, `set_goal`, `model_status`, `get_calibration`, `get_monitors`, `acknowledge_alarm`); the journal (`get_journal`, `draft_journal_entry`). Resources: `socialmgr://briefing/latest`, `socialmgr://model/card`. Prompts: `weekly_review` ("summarise last week against the forecasts") and `plan_next_week` (draft forecasts, then freeze the ones you confirm).
 
 Try: *"Use the socialmgr weekly_review prompt"*, *"How did my posts do this week?"*, *"Plan three posts for next week and freeze their forecasts."* No tool can post, like, reply or follow on X, change a frozen forecast or approve anything.
+
+## Agent skills
+
+Six skills give your agent a complete workflow for the common jobs. The installer adds them for every Claude Code folder (`~/.claude/skills`), and each daily run keeps them current. Type the name in Claude Code, or just ask for the job in plain words:
+
+| Skill | Use it to |
+|---|---|
+| `/plan-post` | get a post ready: its expected range, variants compared, the experiment arm that applies, then freeze the forecast before you post |
+| `/weekly-review` | see last week against the forecasts, every experiment's progress, the surprises and next week's plan |
+| `/post-autopsy` | understand why one post did better or worse than expected, and turn the question into an experiment |
+| `/examine-experiments` | find out what works for your account: what is confirmed, promising, unclear or too early, and what to test next |
+| `/growth-check` | get a growth report: followers against forecast and goal, reach, cadence, calibration, model, spend |
+| `/social-manager-help` | fix or explain the install: missing tools, X sign-in, missed runs, the dashboard, updates, backups |
+
+Every skill reads before it writes, quotes record ids (`post:12`) so you can check its numbers, and asks before it freezes, proposes or registers anything. `uv run socialmgr skills` installs or updates them by hand; `uv run socialmgr skills --off` removes them. A skill of the same name that you wrote yourself is never touched. The skills live in [`skills/`](skills/); Wonder's shared agent commands carry the same six, so edit both when one changes.
+
+## Other agent apps (Cursor, Codex)
+
+The installer connects Claude Code. To give Cursor or Codex the same tools, add the server to the app's MCP settings, with your own paths (`which uv` shows uv's):
+
+- **Cursor**, `~/.cursor/mcp.json`:
+
+  ```json
+  {
+    "mcpServers": {
+      "socialmgr": {
+        "command": "/Users/you/.local/bin/uv",
+        "args": ["run", "--quiet", "--directory", "/Users/you/socials-manager", "socialmgr", "mcp"]
+      }
+    }
+  }
+  ```
+
+- **Codex**, `~/.codex/config.toml`:
+
+  ```toml
+  [mcp_servers.socialmgr]
+  command = "/Users/you/.local/bin/uv"
+  args = ["run", "--quiet", "--directory", "/Users/you/socials-manager", "socialmgr", "mcp"]
+  ```
+
+Restart the app afterwards. The skills above are Claude Code's; in Cursor and Codex, ask for the same jobs in plain words.
 
 ## Your data, and backups
 

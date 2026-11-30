@@ -212,6 +212,11 @@ def run(
                 typer.echo("No connection to X after 10 minutes; trying anyway.", err=True)
             elif settings.run.auto_update and not no_update:
                 _auto_update(settings, scheduled)  # re-executes on the new version when it updated
+            if not settings.instance:
+                from socialmgr.setup.cli import _refresh_skills
+                from socialmgr.setup.wizard import APP_ROOT
+
+                _refresh_skills(APP_ROOT)
         try:
             outcomes = runs.run_now(
                 session,
