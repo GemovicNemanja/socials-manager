@@ -16,6 +16,14 @@ from socialmgr.services.plugins import load_plugins
 FIXTURE_UNTIL = datetime(2026, 11, 25, 6, 0, tzinfo=UTC)
 
 
+@pytest.fixture(autouse=True)
+def no_real_skills_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Agent skills install into ~/.claude/skills; tests get a folder of their own."""
+    from socialmgr.setup import skills
+
+    monkeypatch.setattr(skills, "default_dest", lambda: tmp_path / "claude-skills")
+
+
 def make_settings(tmp_path: Path, **overrides: object) -> Settings:
     return Settings(_env_file=None, data_dir=tmp_path / "data", **overrides)  # type: ignore[arg-type]
 

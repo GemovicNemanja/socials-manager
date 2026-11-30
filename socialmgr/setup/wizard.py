@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import typer
 
-from socialmgr.setup import claude_code, envfile, macos, server
+from socialmgr.setup import claude_code, envfile, macos, server, skills
 from socialmgr.setup.names import LIVE, Names, check_instance
 
 APP_ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +42,7 @@ class Options:
     run_at: str | None = None
     connect: bool = True
     mcp: bool = True
+    skills: bool = True  # the agent skills in skills/, for every Claude Code folder
     app: bool = True
     schedule: bool = True
     first_run: bool = True
@@ -49,6 +50,7 @@ class Options:
     yes: bool = False  # never prompt: take given values, kept values or defaults
     applications: Path | None = None
     launch_agents: Path | None = None
+    skills_dir: Path | None = None
     load_agent: bool = True
     instance: str | None = None  # a named side-by-side install (e.g. "test"); None: as saved in .env
     names: Names = LIVE
@@ -362,6 +364,20 @@ def _claude(opts: Options, uv: str) -> None:
     _ok(f"MCP server `{name}` registered for every Claude Code session")
 
 
+def _skills(opts: Options) -> None:
+    if not opts.skills:
+        _warn("Agent skills skipped (--no-skills).")
+        return
+    if opts.names.instance:
+        _ok("Agent skills come from your main install (a named install doesn't add them).")
+        return
+    result = skills.install(opts.repo, opts.skills_dir)
+    if result.current:
+        _ok("Agent skills for every Claude Code folder: " + ", ".join(f"/{n}" for n in result.current))
+    for name in result.not_ours:
+        _warn(f"You already have a skill called {name}; left it as it is.")
+
+
 def _mac(opts: Options) -> bool:
     """The app and the daily run. True when the daily job was (re)loaded: launchd then starts it at
     once, and it catches up a missed run (on a fresh install: the first collection)."""
@@ -448,6 +464,7 @@ def run_setup(opts: Options) -> int:
 
     _step(5, total, "Claude Code and MCP")
     _claude(opts, uv)
+    _skills(opts)
 
     _step(6, total, f"The {opts.names.app_name} app and the daily run")
     in_background = _mac(opts)
