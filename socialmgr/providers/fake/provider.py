@@ -165,24 +165,25 @@ class _FakeProvider:
             if ref.role not in self.roles:
                 continue
             acct = _SyntheticAccount(self.seed, ref, self.start, self.growth)
-            new_ids: tuple[str, ...] | None = None
-            if Capability.FOLLOWER_LISTS in self.capabilities:
-                new_ids, _ = acct.follower_ids(request.until, ref.known_follower_ids)
-            accounts.append(
-                FetchedAccount(
-                    account_id=ref.account_id,
-                    external_id=acct.external_id,
-                    handle=ref.handle,
-                    followers=acct.followers_at(request.until),
-                    fetched_at=request.until,
-                    new_follower_ids=new_ids,
+            if request.include_followers:
+                new_ids: tuple[str, ...] | None = None
+                if Capability.FOLLOWER_LISTS in self.capabilities:
+                    new_ids, _ = acct.follower_ids(request.until, ref.known_follower_ids)
+                accounts.append(
+                    FetchedAccount(
+                        account_id=ref.account_id,
+                        external_id=acct.external_id,
+                        handle=ref.handle,
+                        followers=acct.followers_at(request.until),
+                        fetched_at=request.until,
+                        new_follower_ids=new_ids,
+                    )
                 )
-            )
-            cost += self.cost_per_user_read
-            billable.append(
-                BillableRead(resource=f"user:{acct.external_id}", unit_cost_usd=self.cost_per_user_read)
-            )
-            window_start = request.until - MAX_AGE
+                cost += self.cost_per_user_read
+                billable.append(
+                    BillableRead(resource=f"user:{acct.external_id}", unit_cost_usd=self.cost_per_user_read)
+                )
+            window_start = request.until - (request.lookback or MAX_AGE)
             for day in _days(max(window_start, self.start), request.until):
                 for raw_post, raw_i48 in acct.posts_on(day):
                     if not window_start < raw_post.created_at <= request.until:

@@ -24,6 +24,14 @@ def no_real_skills_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(skills, "default_dest", lambda: tmp_path / "claude-skills")
 
 
+@pytest.fixture(autouse=True)
+def no_real_launch_agents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """launchd jobs (daily run, post watch) go to a folder of the test's own."""
+    from socialmgr.setup import macos
+
+    monkeypatch.setattr(macos, "default_launch_agents", lambda: tmp_path / "LaunchAgents")
+
+
 def make_settings(tmp_path: Path, **overrides: object) -> Settings:
     return Settings(_env_file=None, data_dir=tmp_path / "data", **overrides)  # type: ignore[arg-type]
 

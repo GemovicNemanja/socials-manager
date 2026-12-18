@@ -71,6 +71,9 @@ class RunConfig(BaseModel):
     backup_keep_monthly_forever: bool = True
     # Before each scheduled run, fast-forward the install to the latest main (setup.update).
     auto_update: bool = True
+    # Between daily runs, check for new posts this often while the Mac is awake (0: off). It
+    # freezes their forecasts within minutes and records early readings (runs.watch_now).
+    watch_minutes: int = Field(default=15, ge=0, le=1440)
 
 
 class JournalConfig(BaseModel):

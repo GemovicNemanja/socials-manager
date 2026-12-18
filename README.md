@@ -33,7 +33,8 @@ It walks you through everything, in about 10 minutes (most of it is creating you
 - asks for your X handle, time zone and whether you have Premium; shows how to create your X developer app (it opens the portal) and asks for its Client ID; asks where backups should go (Proton Drive, iCloud Drive or other synced folders it finds, or this Mac only);
 - connects your X account in the browser, registers the `socialmgr` MCP server with Claude Code for every folder, adds the [agent skills](#agent-skills), and signs you in to Claude Code if needed;
 - creates the **Social Manager** app in `~/Applications` (Spotlight: "Social Manager"): opening it starts the server if it isn't running and opens the dashboard;
-- schedules the **daily run** at a time you choose (09:00 by default; missed while the Mac sleeps, is off or logged out, it runs when you're back) and starts the first collection.
+- schedules the **daily run** at a time you choose (09:00 by default; missed while the Mac sleeps, is off or logged out, it runs when you're back) and starts the first collection;
+- adds the **post watch**, which picks up new posts every 15 minutes while the Mac is awake (see below).
 
 **Updating happens on its own.** Before each daily run, the install fast-forwards to the latest `main` (which only moves after CI passes), reinstalls, rebuilds the web app if it changed, restarts the dashboard if it was open, and runs on the new version. It leaves an install alone if its files were edited, it's on another branch, or its history diverged, and tells you in a notification; a failed update returns to the previous version and the run still happens. Update right away with `.venv/bin/socialmgr update` in the folder, turn it off with `SOCIALMGR_RUN__AUTO_UPDATE=false` in `.env`, or paste the install command again (which also re-checks every setting). New MCP tools appear in Claude Code sessions started after the update.
 
@@ -90,6 +91,15 @@ In order: refresh access and collect posts, metrics and followers → check X's 
 Daily is the target, but skipped days are fine: posts are still captured and scored at the next run. A post is flagged `late_maturity` only if no run captures it between 48 hours and 14 days old. A second run on the same UTC day isn't billed again for what it already read.
 
 **Cost:** about $5 a month of X credit at daily runs and 3 posts a day (plan §5); one run is roughly $0.05–0.20. Collection stops when the month's spend reaches `SOCIALMGR_MONTHLY_CAP_USD` (default $15).
+
+### The post watch
+
+Between daily runs, a second job checks every 15 minutes while the Mac is awake (missed while it sleeps, it checks once on wake). When you've posted without planning it first, it:
+
+- freezes the post's forecast within minutes and shows a notification with its expected range. It's the same forecast the next daily run would freeze, made only from data before the post, so planning first still matters for experiments but not for honest scoring;
+- records early readings of each post under 48 hours old as it passes 15 minutes, 1, 3, 6, 12 and 24 hours, which the after-posting estimates and post autopsies use.
+
+It reads only posts from the last 48 hours and skips the follower list. X bills reading the same post only once a day, so the watch adds almost nothing to X spend. A check that finds nothing leaves no trace. It never runs while a daily run is going, and a daily run waits for a check to finish. `uv run socialmgr watch` checks by hand. To change how often it runs, set `SOCIALMGR_RUN__WATCH_MINUTES` in `.env` (0 turns it off); the next daily run applies it. Installs made before the watch existed get it from their next daily run. Its log is `data/logs/watch.log`.
 
 ### The web app
 

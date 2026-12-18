@@ -25,6 +25,7 @@ from socialmgr.modelling import maturity, scoring
 from socialmgr.services.pipeline import (
     FORECAST_TYPES,
     OWNER_TERMS_MIN_POSTS,
+    WATCH_TRIGGER,
     curve_as_of,
     last_finished_run,
     owner_account,
@@ -143,7 +144,10 @@ def shell(session: Session, settings: Settings, now: datetime | None = None) -> 
     now = now or clock.now()
     owner = owner_account(session, settings.workspace_id)
     latest = session.scalar(
-        select(Run).where(Run.workspace_id == settings.workspace_id).order_by(Run.started_at.desc()).limit(1)
+        select(Run)
+        .where(Run.workspace_id == settings.workspace_id, Run.trigger != WATCH_TRIGGER)
+        .order_by(Run.started_at.desc())
+        .limit(1)
     )
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     spent = session.scalar(

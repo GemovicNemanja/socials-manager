@@ -9,18 +9,19 @@ readouts) by registering them; nothing else changes.
 
 import fcntl
 import os
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from socialmgr.core import clock
 from socialmgr.core.config import Settings
-from socialmgr.db.models import Run
+from socialmgr.db.models import Forecast, PlannedSlot, Post, Run
 from socialmgr.modelling.regimes import Fetcher
 from socialmgr.services import briefing, labels, pipeline, planned, regimes
 from socialmgr.services.plugins import ActivePlugins
@@ -224,16 +225,25 @@ class StepFailed(RuntimeError):
         super().__init__(f"run {run_id} stopped at step '{step}': {error}. Run again to resume.")
 
 
+# A full run waits this long for a post watch to finish; the watch never waits.
+LOCK_WAIT_S = 300.0
+
+
 @contextmanager
-def run_lock(settings: Settings) -> Iterator[None]:
-    """One run at a time per data folder (CLI, agent and web all take this lock)."""
+def run_lock(settings: Settings, wait_s: float = 0.0) -> Iterator[None]:
+    """One run at a time per data folder (CLI, agent, web and the post watch all take this lock)."""
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     fd = os.open(settings.data_dir / "run.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise RunInProgress("another run is in progress") from exc
+        deadline = time.monotonic() + wait_s
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as exc:
+                if time.monotonic() >= deadline:
+                    raise RunInProgress("another run is in progress") from exc
+                time.sleep(1.0)
         yield
     finally:
         os.close(fd)
@@ -247,7 +257,11 @@ def _stale_before_collect(run: Run, now: datetime) -> bool:
 def unfinished_run(session: Session, workspace_id: int) -> Run | None:
     return session.scalar(
         select(Run)
-        .where(Run.workspace_id == workspace_id, Run.status.in_(("running", "failed")))
+        .where(
+            Run.workspace_id == workspace_id,
+            Run.status.in_(("running", "failed")),
+            Run.trigger != pipeline.WATCH_TRIGGER,  # a failed watch is never resumed
+        )
         .order_by(Run.id.desc())
         .limit(1)
     )
@@ -342,7 +356,7 @@ def run_now(
     """What ``socialmgr run`` and the agent's ``start_run`` do: under the run lock, finish any
     interrupted run, then start a fresh one if the resumed run's data is from an earlier UTC day."""
     outcomes = []
-    with run_lock(settings):
+    with run_lock(settings, wait_s=LOCK_WAIT_S):
         outcome = execute(
             session, settings, plugins, trigger=trigger, clock=clock, regime_fetcher=regime_fetcher
         )
@@ -354,3 +368,127 @@ def run_now(
                 )
             )
     return outcomes
+
+
+# ---------------------------------------------------------------- the post watch
+
+WATCH_STEPS = StepRegistry()
+WATCH_NOTIFY_TYPES = ("original", "quote")
+
+
+@WATCH_STEPS.register("collect", "Collect posts under 48 hours old and their early metrics")
+def _watch_collect(ctx: RunContext) -> dict[str, Any]:
+    s = pipeline.collect(ctx.session, ctx.settings, ctx.plugins, ctx.run, watch=True)
+    return {"new_posts": s.new_posts, "snapshots": s.snapshots, "cost_usd": s.cost_usd, "skipped": s.skipped}
+
+
+for _name in ("match_planned", "label", "freeze_as_of"):
+    _step = next(s for s in STEPS.steps() if s.name == _name)
+    WATCH_STEPS.register(_step.name, _step.summary)(_step.fn)
+
+
+@dataclass(frozen=True)
+class NewPost:
+    post_id: int
+    type: str
+    forecast: str | None  # the record id of its frozen forecast
+    generic: bool  # the forecast came from starting assumptions (priors only)
+    q10: float | None
+    q50: float | None
+    q90: float | None
+
+
+@dataclass(frozen=True)
+class WatchOutcome:
+    status: str  # "done", "skipped" or "failed"
+    detail: str = ""
+    new_posts: tuple[NewPost, ...] = ()
+    snapshots: int = 0
+
+
+def _new_posts(session: Session, run: Run) -> tuple[NewPost, ...]:
+    out = []
+    for post in session.scalars(
+        select(Post).where(Post.first_seen_run_id == run.id).order_by(Post.created_at)
+    ):
+        subjects = [f"post:{post.id}"]
+        slot = session.scalar(select(PlannedSlot.id).where(PlannedSlot.matched_post_id == post.id))
+        if slot is not None:
+            subjects.insert(0, f"slot:{slot}")
+        # A planned post's live forecast (frozen before it was written) comes first.
+        fc = next(
+            (
+                f
+                for subject in subjects
+                if (f := session.scalar(select(Forecast).where(Forecast.subject == subject).limit(1)))
+            ),
+            None,
+        )
+        q = (fc.quantiles or {}) if fc else {}
+        out.append(
+            NewPost(
+                post.id,
+                post.type,
+                f"forecast:{fc.id}" if fc else None,
+                fc is not None and fc.kind == "prior_only_uncalibrated",
+                q.get("q10"),
+                q.get("q50"),
+                q.get("q90"),
+            )
+        )
+    return tuple(out)
+
+
+def _drop_if_empty(session: Session, run: Run) -> None:
+    """A watch that found nothing leaves no row behind (a check every 15 minutes adds up)."""
+    for table in Run.metadata.tables.values():
+        for fk in table.foreign_keys:
+            if fk.column.table.name != Run.__tablename__ or fk.parent.table is Run.__table__:
+                continue
+            if session.scalar(select(func.count()).select_from(table).where(fk.parent == run.id)):
+                return  # something this watch found points at it: keep it
+    session.delete(run)
+
+
+def watch_now(
+    session: Session, settings: Settings, plugins: ActivePlugins, *, clock: Clock = utc_now
+) -> WatchOutcome:
+    """The post watch: between full runs, catch new posts, freeze their forecasts and record early
+    metrics. It skips when a full run holds the lock or is unfinished, and before the first full run.
+    Its forecasts are the ones the next full run would freeze: as-of forecasts from the last full run."""
+    try:
+        with run_lock(settings):
+            if pipeline.last_finished_run(session, settings.workspace_id) is None:
+                return WatchOutcome("skipped", "waiting for the first full run")
+            if unfinished_run(session, settings.workspace_id) is not None:
+                return WatchOutcome("skipped", "a full run is unfinished; it collects when resumed")
+            run = pipeline.start_run(
+                session, settings, trigger=pipeline.WATCH_TRIGGER, cutoff=clock(), now=clock()
+            )
+            run.gap_since_prev_h = None
+            session.commit()
+            ctx = RunContext(session, settings, plugins, run, clock)
+            for step in WATCH_STEPS.steps():
+                try:
+                    result = step.fn(ctx)
+                except Exception as exc:
+                    session.rollback()
+                    _mark(run, step.name, status="failed", error=f"{type(exc).__name__}: {exc}")
+                    run.status = "failed"
+                    session.commit()
+                    return WatchOutcome("failed", f"{step.name}: {exc}")
+                _mark(run, step.name, status="done", result=result)
+                session.commit()
+                if step.name == "collect" and result.get("skipped"):
+                    break
+            pipeline.finish_run(session, run, now=clock())
+            outcome = WatchOutcome(
+                "done",
+                new_posts=_new_posts(session, run),
+                snapshots=int(ctx.result("collect").get("snapshots", 0)),
+            )
+            _drop_if_empty(session, run)
+            session.commit()
+            return outcome
+    except RunInProgress:
+        return WatchOutcome("skipped", "a run is in progress")

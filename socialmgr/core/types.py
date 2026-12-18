@@ -1,7 +1,7 @@
 """Provider-agnostic domain types exchanged across the extension interfaces."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Literal
 
@@ -86,6 +86,9 @@ class CollectionRequest(Frozen):
     accounts: tuple[AccountRef, ...]
     since: datetime | None
     until: datetime
+    # The post watch reads only recent posts and skips accounts and followers (None: the full window).
+    lookback: timedelta | None = None
+    include_followers: bool = True
 
 
 class BillableRead(Frozen):

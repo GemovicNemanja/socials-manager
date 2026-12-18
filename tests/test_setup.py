@@ -443,7 +443,10 @@ def test_uninstall_removes_only_this_instance(tmp_path: Path, monkeypatch: pytes
     assert result.exit_code == 0, result.output
     assert not macos.app_path(names=test).exists() and macos.scheduled(names=test) is None
     assert macos.app_path().exists() and macos.scheduled() is not None  # the main install stays
-    assert launchctl == [("bootout", f"gui/{os.getuid()}/local.socialmgr.daily-run.test")]
+    assert launchctl == [  # only the test instance's jobs
+        ("bootout", f"gui/{os.getuid()}/local.socialmgr.daily-run.test"),
+        ("bootout", f"gui/{os.getuid()}/local.socialmgr.watch.test"),
+    ]
     assert ["claude", "mcp", "remove", "--scope", "user", "socialmgr-test"] in fake.calls
     assert "Delete that folder" in result.output
 

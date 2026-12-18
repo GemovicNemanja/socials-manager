@@ -163,7 +163,10 @@ def _run_status(run: Run) -> RunStatus:
 
 def get_run_status(session: Session, settings: Settings) -> RunStatusResponse:
     latest = session.scalar(
-        select(Run).where(Run.workspace_id == settings.workspace_id).order_by(Run.id.desc()).limit(1)
+        select(Run)
+        .where(Run.workspace_id == settings.workspace_id, Run.trigger != pipeline.WATCH_TRIGGER)
+        .order_by(Run.id.desc())
+        .limit(1)
     )
     unfinished = runs.unfinished_run(session, settings.workspace_id)
     if latest is None:

@@ -94,8 +94,21 @@ def owner_account(session: Session, workspace_id: int) -> Account | None:
     )
 
 
+WATCH_TRIGGER = "watch"
+# The post watch reads posts younger than this, and keeps a capture of each one only as its age
+# passes one of these marks (plus its first sighting), so a 15-minute check adds a few early
+# readings per post rather than one every 15 minutes.
+WATCH_LOOKBACK = timedelta(hours=48)
+WATCH_CAPTURE_AGES_H = (0.25, 1.0, 3.0, 6.0, 12.0, 24.0)
+
+
 def last_finished_run(session: Session, workspace_id: int, before: datetime | None = None) -> Run | None:
-    q = select(Run).where(Run.workspace_id == workspace_id, Run.status == "finished")
+    """The latest finished full run. Watch runs never count: forecasts, briefings, catch-up and
+    the dashboard all take their snapshot from full runs, so the watch changes when a post's
+    forecast is frozen but never what it is."""
+    q = select(Run).where(
+        Run.workspace_id == workspace_id, Run.status == "finished", Run.trigger != WATCH_TRIGGER
+    )
     if before is not None:
         q = q.where(Run.cutoff_at < before)
     return session.scalar(q.order_by(Run.cutoff_at.desc()).limit(1))
@@ -246,7 +259,19 @@ def _record_followers(
             )
 
 
-def collect(session: Session, settings: Settings, plugins: ActivePlugins, run: Run) -> CollectSummary:
+def _watch_keeps(session: Session, post_id: int | None, age_s: int) -> bool:
+    """For the watch: keep a capture on first sighting, or once its age passes a capture mark."""
+    if post_id is None:
+        return True
+    last = session.scalar(select(func.max(MetricSnapshot.age_s)).where(MetricSnapshot.post_id == post_id))
+    if last is None:
+        return True
+    return any(last < mark * 3600 <= age_s for mark in WATCH_CAPTURE_AGES_H)
+
+
+def collect(
+    session: Session, settings: Settings, plugins: ActivePlugins, run: Run, watch: bool = False
+) -> CollectSummary:
     spent = month_spend(session, settings.workspace_id, run.cutoff_at)
     if spent >= settings.monthly_cap_usd:
         return CollectSummary(
@@ -292,7 +317,13 @@ def collect(session: Session, settings: Settings, plugins: ActivePlugins, run: R
         if not refs:
             continue
         batch = provider.collect(
-            CollectionRequest(accounts=refs, since=prev.cutoff_at if prev else None, until=run.cutoff_at)
+            CollectionRequest(
+                accounts=refs,
+                since=prev.cutoff_at if prev else None,
+                until=run.cutoff_at,
+                lookback=WATCH_LOOKBACK if watch else None,
+                include_followers=not watch,
+            )
         )
         for fa in batch.accounts:
             acct = session.get(Account, fa.account_id)
@@ -308,6 +339,18 @@ def collect(session: Session, settings: Settings, plugins: ActivePlugins, run: R
         caveats += [f"{batch.provider}: {c}" for c in batch.caveats]
 
         post_ids: dict[str, int] = {}
+        known_before = (
+            {
+                fp.external_id: session.scalar(
+                    select(Post.id).where(
+                        Post.account_id == fp.account_id, Post.external_id == fp.external_id
+                    )
+                )
+                for fp in batch.posts
+            }
+            if watch
+            else {}
+        )
         for fp in batch.posts:
             existing = session.scalar(
                 select(Post.id).where(Post.account_id == fp.account_id, Post.external_id == fp.external_id)
@@ -357,6 +400,9 @@ def collect(session: Session, settings: Settings, plugins: ActivePlugins, run: R
                 continue
             created = session.scalar(select(Post.created_at).where(Post.id == pid))
             assert created is not None
+            age_s = int((fm.fetched_at - created).total_seconds())
+            if watch and not _watch_keeps(session, known_before.get(fm.post_external_id, pid), age_s):
+                continue
             session.add(
                 MetricSnapshot(
                     workspace_id=settings.workspace_id,
@@ -365,7 +411,7 @@ def collect(session: Session, settings: Settings, plugins: ActivePlugins, run: R
                     provider=batch.provider,
                     impressions_source=fm.impressions_source,
                     fetched_at=fm.fetched_at,
-                    age_s=int((fm.fetched_at - created).total_seconds()),
+                    age_s=age_s,
                     impressions=fm.impressions,
                     likes=fm.likes,
                     reposts=fm.reposts,

@@ -212,11 +212,13 @@ def run(
                 typer.echo("No connection to X after 10 minutes; trying anyway.", err=True)
             elif settings.run.auto_update and not no_update:
                 _auto_update(settings, scheduled)  # re-executes on the new version when it updated
-            if not settings.instance:
-                from socialmgr.setup.cli import _refresh_skills
-                from socialmgr.setup.wizard import APP_ROOT
+            from socialmgr.setup.cli import _refresh_skills, _sync_watch
+            from socialmgr.setup.wizard import APP_ROOT
 
+            if not settings.instance:
                 _refresh_skills(APP_ROOT)
+            if sys.platform == "darwin":
+                _sync_watch(APP_ROOT, settings)
         try:
             outcomes = runs.run_now(
                 session,
@@ -257,6 +259,45 @@ def _auto_update(settings: Settings, scheduled: str) -> None:
         server.start(settings)
     exe = APP_ROOT / ".venv" / "bin" / "socialmgr"
     os.execv(exe, [str(exe), "run", "--scheduled", scheduled, "--no-update"])
+
+
+@app.command()
+def watch() -> None:
+    """Check for new posts now: freeze their forecasts and record early readings.
+
+    The post watch job runs this every 15 minutes while the Mac is awake (RunConfig.watch_minutes).
+    It prints nothing when there is nothing new."""
+    from socialmgr.services import runs
+    from socialmgr.services.plugins import load_plugins
+    from socialmgr.setup.macos import notify
+
+    settings = _settings()
+    engine = make_engine(settings)
+    migrate.upgrade(engine)
+    with session_factory(engine)() as session:
+        outcome = runs.watch_now(session, settings, load_plugins(settings))
+    stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+    if outcome.status == "failed":
+        # The daily run reports problems with a notification; the watch only logs them.
+        typer.echo(f"{stamp} watch failed at {outcome.detail}", err=True)
+        raise typer.Exit(1)
+    if outcome.status == "skipped":
+        if sys.stdout.isatty():
+            typer.echo(f"Skipped: {outcome.detail}.")
+        return
+    for post in outcome.new_posts:
+        if post.q10 is None or post.q90 is None or post.q50 is None:
+            typer.echo(f"{stamp} new {post.type} post:{post.post_id} (no forecast)")
+            continue
+        line = (
+            f"Expected {post.q10:,.0f} to {post.q90:,.0f} impressions at 48 hours "
+            f"(median {post.q50:,.0f}){'; an early, generic range' if post.generic else ''}."
+        )
+        typer.echo(f"{stamp} new {post.type} post:{post.post_id}, {post.forecast}: {line}")
+        if post.type in runs.WATCH_NOTIFY_TYPES and not sys.stdout.isatty():
+            notify("Social Manager: new post", line)
+    if sys.stdout.isatty() and not outcome.new_posts:
+        typer.echo(f"No new posts; {outcome.snapshots} early reading(s) recorded.")
 
 
 @app.command()

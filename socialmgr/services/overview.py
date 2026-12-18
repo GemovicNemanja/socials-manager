@@ -21,7 +21,7 @@ from socialmgr.core.config import Settings
 from socialmgr.db.models import Cost, FollowerSnapshot, Forecast, MetricSnapshot, Post, Run, ScoreRow
 from socialmgr.modelling import scoring
 from socialmgr.services import draws
-from socialmgr.services.pipeline import FORECAST_TYPES, last_finished_run, owner_account
+from socialmgr.services.pipeline import FORECAST_TYPES, WATCH_TRIGGER, last_finished_run, owner_account
 from socialmgr.services.read_models import (
     PLATFORM_LABELS,
     DataSufficiency,
@@ -207,7 +207,10 @@ def overview(session: Session, settings: Settings, now: datetime | None = None) 
     owner = owner_account(session, ws)
     last_run = last_finished_run(session, ws)
     latest_run = session.scalar(
-        select(Run).where(Run.workspace_id == ws).order_by(Run.started_at.desc()).limit(1)
+        select(Run)
+        .where(Run.workspace_id == ws, Run.trigger != WATCH_TRIGGER)
+        .order_by(Run.started_at.desc())
+        .limit(1)
     )
     as_of = last_run.cutoff_at if last_run else None
     ref = as_of or now
