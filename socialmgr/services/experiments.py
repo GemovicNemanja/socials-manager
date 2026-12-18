@@ -8,13 +8,14 @@ approval; that is ``services/approvals.py``, reachable from the CLI and the web 
 """
 
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.db.models import (
     Approval,
@@ -38,7 +39,7 @@ ACTOR: Actor = "agent"  # hard-coded: this module never acts as the owner
 
 
 def _now(now: datetime | None) -> datetime:
-    return now or datetime.now(UTC).replace(microsecond=0)
+    return now or clock.now().replace(microsecond=0)
 
 
 # ---------------------------------------------------------------- output models

@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "./fixtures";
 
 // Experiment specs run in order against their own backend (playwright.config.ts, EXPERIMENTS_PORT):
 // the fixture plus three weeks of a running E03 x E06 factorial built by the real engine and

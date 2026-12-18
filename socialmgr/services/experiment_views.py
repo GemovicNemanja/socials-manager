@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from socialmgr.api import schemas as s
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.db.models import (
     Approval,
@@ -52,7 +53,7 @@ HEADLINES = {
 
 
 def _now(now: datetime | None) -> datetime:
-    return now or datetime.now(UTC).replace(microsecond=0)
+    return now or clock.now().replace(microsecond=0)
 
 
 def _aware(t: datetime | None) -> datetime | None:

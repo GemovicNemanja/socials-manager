@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.core.types import (
     AccountRef,
@@ -604,7 +605,7 @@ def _model_version_row(
                 feature_set_version=FEATURE_SET_VERSION,
                 code_version=CODE_VERSION,
                 role=role,
-                created_at=datetime.now(UTC),
+                created_at=clock.now(),
             )
         )
 

@@ -1,12 +1,12 @@
 """`socialmgr journal …`: draft weekly entries, preview the public site, publish it."""
 
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from sqlalchemy.orm import Session, sessionmaker
 
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.db import migrate
 from socialmgr.db.session import make_engine, session_factory
@@ -88,7 +88,7 @@ def publish(
 ) -> None:
     """Push the site to the public repository. With --week, that entry becomes public too."""
     settings, factory = _open()
-    now = datetime.now(UTC)
+    now = clock.now()
     try:
         if week is not None:
             entry = je.publish(settings.journal_dir, week, now)

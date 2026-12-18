@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.db.models import Experiment, FollowerForecast, ProtocolVersion, Run
 from socialmgr.experiments import instructions
@@ -388,7 +389,7 @@ def method(session: Session, settings: Settings) -> j.PublicMethod:
 def build(
     session: Session, settings: Settings, *, preview: bool, now: datetime | None = None
 ) -> j.JournalSnapshot:
-    t = now or datetime.now(UTC)
+    t = now or clock.now()
     ws = settings.workspace_id
     cfg = settings.journal
     handle = _handle(settings, session)

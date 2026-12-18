@@ -5,10 +5,11 @@ server and ``services/experiments.py`` must never import this module: an agent c
 own proposal or amendment (``tests/test_experiments.py`` checks both).
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.experiments import engine
 from socialmgr.services.experiments import ApprovalOut, approval_out
@@ -34,7 +35,7 @@ def decide(
         approval_id,
         decision,
         actor=OWNER,
-        now=now or datetime.now(UTC).replace(microsecond=0),
+        now=now or clock.now().replace(microsecond=0),
         note=note,
         plugins=plugins,
     )

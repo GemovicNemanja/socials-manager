@@ -13,11 +13,12 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.journal import entries as je
 from socialmgr.journal import snapshot
@@ -150,7 +151,7 @@ def _prepare_checkout(settings: Settings) -> Path:
 
 def publish(session: Session, settings: Settings, now: datetime | None = None) -> PublishResult:
     """Build the site with published entries only and push it. Returns whether anything changed."""
-    t = now or datetime.now(UTC)
+    t = now or clock.now()
     path = _prepare_checkout(settings)
     build(session, settings, path, now=t)
     _git(path, "add", "-A")

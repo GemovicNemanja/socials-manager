@@ -1,12 +1,13 @@
 """MCP responses for M3 (plan §8: Account and goals, Model): the same read models as the web app,
 wrapped in the agent envelope with a templated summary."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from socialmgr.api import health_schemas as h
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.journal import entries as je
 from socialmgr.services import follower_views, model_views
@@ -123,7 +124,7 @@ def get_monitors(session: Session, settings: Settings) -> MonitorsResponse:
 
 
 def acknowledge_alarm(session: Session, settings: Settings, alarm_id: int, note: str | None) -> AckResponse:
-    out = model_views.acknowledge(session, settings, alarm_id, note, "agent", datetime.now(UTC))
+    out = model_views.acknowledge(session, settings, alarm_id, note, "agent", clock.now())
     return AckResponse(
         **_envelope(session, settings, out.summary), acknowledged=out.acknowledged, alarm=out.alarm
     )
@@ -155,7 +156,7 @@ def get_follower_forecast(session: Session, settings: Settings) -> FollowerForec
 
 
 def set_goal(session: Session, settings: Settings, body: h.GoalIn) -> GoalResponse:
-    out = follower_views.set_goal(session, settings, body, "agent", datetime.now(UTC))
+    out = follower_views.set_goal(session, settings, body, "agent", clock.now())
     current = follower_views.goals_overview(session, settings).current
     return GoalResponse(
         **_envelope(session, settings, out.summary), saved=out.saved, goal=out.goal, current=current

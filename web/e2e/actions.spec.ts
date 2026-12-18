@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // Specs that change data run against their own fixture backend (playwright.config.ts, ACTIONS_PORT),
 // in order: register planned posts, then start a run. The backend uses the fake provider with the

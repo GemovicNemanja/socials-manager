@@ -8,7 +8,7 @@ likes, replies or follows on X, edits a frozen forecast, or approves anything.
 
 import csv
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.db.models import Forecast, Label, PlannedSlot, Post, Run, ScoreRow
 from socialmgr.labelling.taxonomy import FORMATS, LABEL_SET_VERSION, LLM_FIELDS
@@ -87,7 +88,7 @@ def _envelope(
         "as_of": last.cutoff_at if last else None,
         "model_version": model_version,
         "regime_id": pipeline.regime_at(
-            session, settings.workspace_id, settings.account.platform, datetime.now(UTC), None
+            session, settings.workspace_id, settings.account.platform, clock.now(), None
         ),
         "data_sufficiency": read_models.DataSufficiency(owner_n=owner_n, reason=reason),
         "caveats": notes,
@@ -321,7 +322,7 @@ def get_forecast(
         )
     if draft is None:
         raise ValueError("give a subject (post:<id> or slot:<id>) or a draft")
-    d = planned.draft_forecast(session, settings, plugins, draft, datetime.now(UTC))
+    d = planned.draft_forecast(session, settings, plugins, draft, clock.now())
     q = {k: round(v, 1) for k, v in d.quantiles.items()}
     return ForecastResponse(
         **_envelope(
@@ -359,7 +360,7 @@ def register_planned_post(
 ) -> PlannedResponse:
     try:
         result = planned.register_planned_post(
-            session, settings, plugins, req, now=datetime.now(UTC), allow_warnings=accept_warnings
+            session, settings, plugins, req, now=clock.now(), allow_warnings=accept_warnings
         )
     except ValueError as exc:
         if not isinstance(exc, planned.PlanRefused):
@@ -423,7 +424,7 @@ class ScheduleResponse(AgentResponse):
 
 
 def get_schedule(session: Session, settings: Settings, include_past_days: int = 7) -> ScheduleResponse:
-    since = datetime.now(UTC).replace(microsecond=0) - timedelta(days=include_past_days)
+    since = clock.now().replace(microsecond=0) - timedelta(days=include_past_days)
     slots = session.scalars(
         select(PlannedSlot)
         .where(PlannedSlot.workspace_id == settings.workspace_id, PlannedSlot.planned_at >= since)
@@ -490,7 +491,7 @@ def set_label(session: Session, settings: Settings, post_id: str, field: str, va
             value=value,
             source="owner",
             confidence=None,
-            created_at=datetime.now(UTC),
+            created_at=clock.now(),
         )
     )
     session.commit()
@@ -548,7 +549,7 @@ def export_data(
     """Write exports to ``<data_dir>/exports`` and return their paths (contents stay on disk)."""
     out_dir = settings.data_dir.resolve() / "exports"
     out_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    stamp = clock.now().strftime("%Y%m%dT%H%M%SZ")
     tables = EXPORT_TABLES if what == "all" else (what,)
     files: list[str] = []
     for table in tables:
