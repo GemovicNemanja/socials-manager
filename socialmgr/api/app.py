@@ -2,7 +2,6 @@
 
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -13,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from socialmgr import __version__
 from socialmgr.api import health_schemas, schemas
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.db.session import make_engine, session_factory
 from socialmgr.journal import snapshot as journal_snapshot
@@ -264,7 +264,7 @@ def create_app(
     ) -> health_schemas.AckOut:
         """Acknowledge a detector alarm. Nothing else changes."""
         return model_views.acknowledge(
-            session, settings, alarm_id, body.note if body else None, "owner", datetime.now(UTC)
+            session, settings, alarm_id, body.note if body else None, "owner", clock.now()
         )
 
     @app.get("/api/followers", tags=["followers"])
@@ -280,12 +280,12 @@ def create_app(
     @app.post("/api/goals", tags=["followers"])
     def set_goal(session: SessionDep, body: health_schemas.GoalIn) -> health_schemas.GoalSetOut:
         """Set a goal: supersedes the scope's current goal and starts a new period (logged)."""
-        return follower_views.set_goal(session, settings, body, "web", datetime.now(UTC))
+        return follower_views.set_goal(session, settings, body, "web", clock.now())
 
     @app.post("/api/goals/preview", tags=["followers"])
     def preview_goal(session: SessionDep, body: health_schemas.GoalIn) -> health_schemas.GoalPreviewOut:
         """Where you'd stand today against a goal you haven't saved: P(goal met), median path."""
-        return follower_views.goal_preview(session, settings, active_plugins(), body, datetime.now(UTC))
+        return follower_views.goal_preview(session, settings, active_plugins(), body, clock.now())
 
     # ------------------------------------------------------------ public journal (M4)
 

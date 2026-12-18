@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "./fixtures";
 
 // Model health depends on the fixture's seed and the monitors, so every number checked here is read
 // from /api/model first. The fixture has scores and monitor states but no promotion review, goal

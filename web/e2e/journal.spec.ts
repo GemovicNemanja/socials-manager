@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "./fixtures";
 
 // The public journal (M4): the static site built to web/dist-journal, served for the owner's preview
 // at /journal/ by `socialmgr serve`. With no data.json in the build it reads /api/journal?preview=true,

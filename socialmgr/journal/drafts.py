@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.db.models import Run
 from socialmgr.journal import entries as je
@@ -66,7 +67,7 @@ def draft_week(
     session: Session, settings: Settings, week: int | None = None, now: datetime | None = None
 ) -> je.Entry:
     """Write (or overwrite an unpublished) draft for ``week``; the latest finished week by default."""
-    t = now or datetime.now(UTC)
+    t = now or clock.now()
     start_day = started_on(session, settings)
     if start_day is None:
         raise je.EntryError("Run once before drafting an entry: the journal starts at the first run.")
