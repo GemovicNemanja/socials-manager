@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 // Fixture: 43 daily runs to 2026-11-25 06:00 UTC -> 129 posts (123 matured, 6 provisional).
 // Status counts depend on the model, so tests read them from the API instead of hard-coding them.

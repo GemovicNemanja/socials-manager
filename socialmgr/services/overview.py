@@ -6,7 +6,7 @@ system doesn't produce yet (follower forecast, drift monitors, goals) are listed
 planned posts have their own routes (``/api/briefing``, ``/api/planned``).
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from statistics import median
 from typing import Literal
 
@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.db.models import Cost, FollowerSnapshot, Forecast, MetricSnapshot, Post, Run, ScoreRow
 from socialmgr.modelling import scoring
@@ -201,7 +202,7 @@ def _post_db_id(item: PostItem) -> int:
 
 
 def overview(session: Session, settings: Settings, now: datetime | None = None) -> Overview:
-    now = now or datetime.now(UTC)
+    now = now or clock.now()
     ws = settings.workspace_id
     owner = owner_account(session, ws)
     last_run = last_finished_run(session, ws)

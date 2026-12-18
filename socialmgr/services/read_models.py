@@ -1,13 +1,14 @@
 """Read models behind the web API and (from M1) the MCP tools. One service, two front doors."""
 
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from socialmgr.core import clock
 from socialmgr.core.config import Settings
 from socialmgr.db.models import (
     Approval,
@@ -140,7 +141,7 @@ def _initials(handle: str) -> str:
 
 
 def shell(session: Session, settings: Settings, now: datetime | None = None) -> Shell:
-    now = now or datetime.now(UTC)
+    now = now or clock.now()
     owner = owner_account(session, settings.workspace_id)
     latest = session.scalar(
         select(Run)

@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "./fixtures";
 
 // Forecast-derived numbers change with the champion model, so expected values are read from
 // /api/overview and the page is checked against them. Provider-only counts are stable.

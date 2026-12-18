@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "./fixtures";
 
 // Saving a goal changes data, so these run against the mutable fixture backend (ACTIONS_PORT).
 // The follower model hasn't run in the fixture, so the preview answers that it hasn't; its numbers

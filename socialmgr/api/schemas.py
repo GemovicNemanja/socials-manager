@@ -11,6 +11,7 @@ from typing import Any, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from socialmgr.core import clock
 from socialmgr.core.types import PostType
 from socialmgr.db.models import Run
 from socialmgr.experiments.specs import DayPlan
@@ -223,7 +224,7 @@ def run_status_out(session: Session, resp: agent.RunStatusResponse, running_here
     active = running_here or (
         unfinished is not None
         and unfinished.status == "running"
-        and datetime.now(UTC) - unfinished.started_at < RUN_STALE_AFTER
+        and clock.now() - unfinished.started_at < RUN_STALE_AFTER
     )
     shown = unfinished or resp.latest
     return RunStatusOut(

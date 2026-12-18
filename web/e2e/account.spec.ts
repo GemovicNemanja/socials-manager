@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "./fixtures";
 
 // The read-only fixture backend has follower counts and gains but no follower forecast, goal or
 // experiment yet: the chart shows actuals only, the goal panel reads "No goal set", past follower
