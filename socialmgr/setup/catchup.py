@@ -28,7 +28,9 @@ def last_slot(at: DailyRun, now_local: datetime) -> datetime:
 
 def ran_since(session: Session, workspace_id: int, since: datetime) -> bool:
     finished = session.scalar(
-        select(func.max(Run.finished_at)).where(Run.workspace_id == workspace_id, Run.status == "finished")
+        select(func.max(Run.finished_at)).where(
+            Run.workspace_id == workspace_id, Run.status == "finished", Run.trigger != "watch"
+        )
     )
     return finished is not None and finished >= since
 

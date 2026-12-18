@@ -35,6 +35,10 @@ class Names:
         return "local.socialmgr.daily-run" + (f".{self.instance}" if self.instance else "")
 
     @property
+    def watch_label(self) -> str:
+        return "local.socialmgr.watch" + (f".{self.instance}" if self.instance else "")
+
+    @property
     def mcp_name(self) -> str:
         return "socialmgr" + (f"-{self.instance}" if self.instance else "")
 

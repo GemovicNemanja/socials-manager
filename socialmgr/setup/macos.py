@@ -19,8 +19,16 @@ def app_path(applications: Path | None = None, names: Names = LIVE) -> Path:
     return (applications or Path.home() / "Applications") / f"{names.app_name}.app"
 
 
+def default_launch_agents() -> Path:
+    return Path.home() / "Library" / "LaunchAgents"
+
+
 def agent_path(launch_agents: Path | None = None, names: Names = LIVE) -> Path:
-    return (launch_agents or Path.home() / "Library" / "LaunchAgents") / f"{names.run_label}.plist"
+    return (launch_agents or default_launch_agents()) / f"{names.run_label}.plist"
+
+
+def watch_path(launch_agents: Path | None = None, names: Names = LIVE) -> Path:
+    return (launch_agents or default_launch_agents()) / f"{names.watch_label}.plist"
 
 
 def tool_path(extra: list[str] | None = None) -> str:
@@ -120,36 +128,97 @@ def agent_plist(repo: Path, at: DailyRun, names: Names = LIVE) -> dict[str, obje
     }
 
 
+def watch_plist(repo: Path, every_min: int, names: Names = LIVE) -> dict[str, object]:
+    log = repo / "data" / "logs" / "watch.log"
+    return {
+        "Label": names.watch_label,
+        "ProgramArguments": [str(repo / ".venv" / "bin" / "socialmgr"), "watch"],
+        "WorkingDirectory": str(repo),
+        # Fires every interval while the Mac is awake; intervals missed asleep coalesce into one.
+        "StartInterval": every_min * 60,
+        "StandardOutPath": str(log),
+        "StandardErrorPath": str(log),
+        "EnvironmentVariables": {"PATH": tool_path()},
+        "ProcessType": "Background",
+    }
+
+
 def _launchctl(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["launchctl", *args], capture_output=True, text=True)
+
+
+def _install(path: Path, plist: dict[str, object], label: str, what: str, load: bool) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as f:
+        plistlib.dump(plist, f)
+    if load:
+        domain = f"gui/{os.getuid()}"
+        _launchctl("bootout", f"{domain}/{label}")
+        done = _launchctl("bootstrap", domain, str(path))
+        if done.returncode != 0:
+            raise RuntimeError(f"launchctl couldn't load the {what}: {done.stderr.strip()}")
+    return path
+
+
+def _remove(path: Path, label: str, load: bool) -> bool:
+    if load:
+        _launchctl("bootout", f"gui/{os.getuid()}/{label}")
+    if path.exists():
+        path.unlink()
+        return True
+    return False
 
 
 def schedule(
     repo: Path, at: DailyRun, launch_agents: Path | None = None, load: bool = True, names: Names = LIVE
 ) -> Path:
     """Install (or move) the daily run. Re-running replaces the previous schedule."""
-    path = agent_path(launch_agents, names)
-    path.parent.mkdir(parents=True, exist_ok=True)
     (repo / "data" / "logs").mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as f:
-        plistlib.dump(agent_plist(repo, at, names), f)
-    if load:
-        domain = f"gui/{os.getuid()}"
-        _launchctl("bootout", f"{domain}/{names.run_label}")
-        done = _launchctl("bootstrap", domain, str(path))
-        if done.returncode != 0:
-            raise RuntimeError(f"launchctl couldn't load the daily run: {done.stderr.strip()}")
-    return path
+    path = agent_path(launch_agents, names)
+    return _install(path, agent_plist(repo, at, names), names.run_label, "daily run", load)
 
 
 def unschedule(launch_agents: Path | None = None, load: bool = True, names: Names = LIVE) -> bool:
-    path = agent_path(launch_agents, names)
-    if load:
-        _launchctl("bootout", f"gui/{os.getuid()}/{names.run_label}")
-    if path.exists():
-        path.unlink()
-        return True
-    return False
+    return _remove(agent_path(launch_agents, names), names.run_label, load)
+
+
+def schedule_watch(
+    repo: Path, every_min: int, launch_agents: Path | None = None, load: bool = True, names: Names = LIVE
+) -> Path:
+    """Install (or change) the post watch that runs every ``every_min`` minutes."""
+    (repo / "data" / "logs").mkdir(parents=True, exist_ok=True)
+    path = watch_path(launch_agents, names)
+    return _install(path, watch_plist(repo, every_min, names), names.watch_label, "post watch", load)
+
+
+def unschedule_watch(launch_agents: Path | None = None, load: bool = True, names: Names = LIVE) -> bool:
+    return _remove(watch_path(launch_agents, names), names.watch_label, load)
+
+
+def sync_watch(
+    repo: Path, every_min: int, launch_agents: Path | None = None, load: bool = True, names: Names = LIVE
+) -> str | None:
+    """Make the installed post watch match the setting, on installs that have the daily run.
+    Returns what changed ("installed", "changed", "removed") or None. The daily run calls this, so
+    installs made before the watch existed get it with their next update."""
+    if scheduled(launch_agents, names) is None:
+        return None
+    current = watch_scheduled(launch_agents, names)
+    if every_min == 0:
+        return "removed" if current is not None and unschedule_watch(launch_agents, load, names) else None
+    if current == every_min:
+        return None
+    schedule_watch(repo, every_min, launch_agents, load, names)
+    return "installed" if current is None else "changed"
+
+
+def watch_scheduled(launch_agents: Path | None = None, names: Names = LIVE) -> int | None:
+    """The installed post watch's interval in minutes, or None."""
+    path = watch_path(launch_agents, names)
+    if not path.exists():
+        return None
+    with path.open("rb") as f:
+        return int(plistlib.load(f).get("StartInterval", 0)) // 60 or None
 
 
 def scheduled(launch_agents: Path | None = None, names: Names = LIVE) -> DailyRun | None:

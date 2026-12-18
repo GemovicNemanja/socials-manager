@@ -216,7 +216,13 @@ class XOwnerProvider:
             if ref.role not in self.roles:
                 continue
             api = self.api_for(ref.account_id)
-            resources += self._collect_owner(api, ref, request.until, accounts, posts, metrics, caveats)
+            if request.include_followers or ref.external_id is None:
+                resources += self._collect_owner(api, ref, request, accounts, posts, metrics, caveats)
+            else:  # the post watch: recent posts only, under the account id the full runs stored
+                n, _ = self._timeline(
+                    api, ref, ref.external_id, request, self.clock(), posts, metrics, caveats
+                )
+                resources += n
         return CollectionBatch(
             provider=self.name,
             accounts=tuple(accounts),
@@ -232,7 +238,7 @@ class XOwnerProvider:
         self,
         api: XApi,
         ref: AccountRef,
-        until: datetime,
+        request: CollectionRequest,
         accounts: list[FetchedAccount],
         posts: list[FetchedPost],
         metrics: list[FetchedMetrics],
@@ -253,7 +259,7 @@ class XOwnerProvider:
             )
         fetched_at = self.clock()
 
-        n_timeline, fallbacks = self._timeline(api, ref, own_id, until, fetched_at, posts, metrics, caveats)
+        n_timeline, fallbacks = self._timeline(api, ref, own_id, request, fetched_at, posts, metrics, caveats)
         resources += n_timeline
         if fallbacks:
             caveats.append(
@@ -282,15 +288,16 @@ class XOwnerProvider:
         api: XApi,
         ref: AccountRef,
         own_id: str,
-        until: datetime,
+        request: CollectionRequest,
         fetched_at: datetime,
         posts: list[FetchedPost],
         metrics: list[FetchedMetrics],
         caveats: list[str],
     ) -> tuple[list[str], int]:
+        until = request.until
         params: dict[str, Any] = {
             "max_results": TIMELINE_PAGE,
-            "start_time": _iso(until - TIMELINE_WINDOW),
+            "start_time": _iso(until - (request.lookback or TIMELINE_WINDOW)),
             "tweet.fields": TWEET_FIELDS,
             "expansions": "attachments.media_keys",
             "media.fields": "type",

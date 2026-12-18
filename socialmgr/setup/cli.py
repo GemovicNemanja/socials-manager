@@ -11,6 +11,17 @@ from socialmgr.setup import claude_code, macos, server, skills, wizard
 from socialmgr.setup.names import Names
 
 
+def _sync_watch(repo: Path, settings: Settings) -> None:
+    """Install, change or remove the post watch to match the settings; never fails the caller."""
+    try:
+        change = macos.sync_watch(repo, settings.run.watch_minutes, names=Names(settings.instance))
+    except (OSError, RuntimeError) as exc:
+        typer.echo(f"Couldn't set up the post watch: {exc}", err=True)
+        return
+    if change:
+        typer.echo(f"Post watch {change}.")
+
+
 def _refresh_skills(repo: Path) -> None:
     """Bring installed agent skills up to date; never fails the caller."""
     try:
@@ -105,11 +116,13 @@ def register(app: typer.Typer) -> None:
         at: Annotated[str | None, typer.Option(help="Daily run time, 24h local, e.g. 09:00")] = None,
         off: Annotated[bool, typer.Option("--off", help="Remove the daily run")] = False,
     ) -> None:
-        """Show, set or remove the daily automatic run (a launchd job on this Mac)."""
-        names = Names(Settings().instance)
+        """Show, set or remove the daily run and the post watch (launchd jobs on this Mac)."""
+        settings = Settings()
+        names = Names(settings.instance)
         if off:
             removed = macos.unschedule(names=names)
-            typer.echo("Daily run removed." if removed else "No daily run was scheduled.")
+            macos.unschedule_watch(names=names)
+            typer.echo("Daily run and post watch removed." if removed else "No daily run was scheduled.")
             return
         if at is None:
             current = macos.scheduled(names=names)
@@ -118,19 +131,25 @@ def register(app: typer.Typer) -> None:
                 if current
                 else "No daily run scheduled. Set one with: socialmgr schedule --at 09:00"
             )
+            every = macos.watch_scheduled(names=names)
+            if every:
+                typer.echo(
+                    f"Post watch every {every} minutes while the Mac is awake; log: data/logs/watch.log"
+                )
             return
         try:
             when = wizard.parse_time(at)
         except ValueError as exc:
             raise typer.BadParameter(str(exc)) from exc
         macos.schedule(wizard.APP_ROOT, when, names=names)
+        macos.sync_watch(wizard.APP_ROOT, settings.run.watch_minutes, names=names)
         typer.echo(f"Daily run at {when.hour:02d}:{when.minute:02d} (runs on wake if the Mac was asleep).")
 
     @app.command()
     def uninstall(
         yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask")] = False,
     ) -> None:
-        """Remove this install's app, daily run, MCP server and agent skills (your data and settings stay)."""
+        """Remove this install's app, daily run, post watch, MCP server and agent skills (data stays)."""
         settings = Settings()
         names = Names(settings.instance)
         repo = wizard.APP_ROOT
@@ -142,6 +161,8 @@ def register(app: typer.Typer) -> None:
         if server.stop(settings):
             typer.echo("Stopped its server.")
         typer.echo("Removed the daily run." if macos.unschedule(names=names) else "No daily run to remove.")
+        if macos.unschedule_watch(names=names):
+            typer.echo("Removed the post watch.")
         typer.echo("Removed the app." if macos.remove_app(names=names) else "No app to remove.")
         claude = claude_code.find()
         if claude and claude_code.unregister_mcp(claude, repo, names=names):

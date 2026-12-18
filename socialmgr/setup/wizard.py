@@ -403,6 +403,12 @@ def _mac(opts: Options) -> bool:
         f"Daily run at {at.hour:02d}:{at.minute:02d}; if the Mac was asleep, off or logged out then, "
         "it runs as soon as you're back"
     )
+    from socialmgr.core.config import Settings
+
+    every = Settings().run.watch_minutes
+    macos.sync_watch(opts.repo, every, opts.launch_agents, load=opts.load_agent, names=opts.names)
+    if every:
+        _ok(f"New posts are picked up every {every} minutes while the Mac is awake")
     return opts.load_agent
 
 

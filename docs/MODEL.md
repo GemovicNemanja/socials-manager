@@ -125,6 +125,7 @@ shape:  y(a₁) | y(a₂) ~ BetaBinomial(y(a₂), G(a₁)/G(a₂), κ)      for 
   - plus the post's own content labels and schedule features (time, gap since the previous own post), which are known before posting.
   
   Nothing captured after that run is used. That includes the next run's follower count, which already contains follows the post itself caused. The input manifest names the snapshot (run ID) and is hashed, so anyone can recompute the forecast. As-of forecasts enter calibration and monitors; experiments use only live forecasts.
+- **The post watch** (every 15 minutes between runs) freezes the same as-of forecast as soon as it sees a post: its snapshot is still the last *full* run before the post, never a watch, so the watch changes when an as-of forecast is frozen, not what it is. The watch also keeps a capture of each post under 48 hours as its age passes 0.25, 1, 3, 6, 12 and 24 hours. Those captures feed the maturity curve, the nowcast and scoring like any other. Watch runs write no follower counts and are never a snapshot, a briefing or a catch-up run.
 
 **Quality checks.**
 - Each week, cross-check about 50 posts between twitterapi.io and official `public_metrics` [TAPI].
